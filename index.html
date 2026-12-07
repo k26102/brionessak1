@@ -1,17 +1,815 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="ja">
-<meta charset="utf-8">
+<head>
+<meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AIハンズオン 12/3・12/17</title>
+<title>六文銭walking｜上田市 位置情報ゲーム</title>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script>if (!window.maplibregl) document.write('<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"><\/script>');</script>
 <style>
-  body { margin: 0; background: #f6f4ef; color: #22201c; font: 1rem/1.7 system-ui, sans-serif; }
-  main { max-width: 42rem; margin: 4rem auto; padding: 0 1.25rem; }
-  h1 { line-height: 1.3; }
-  .ok { padding: 1rem 1.25rem; background: #fff; border: 1px solid #ddd6c8; border-left: 4px solid #2f7d4f; border-radius: .5rem; }
+  :root { --red:#9e1b1b; --red-dark:#5e1010; --black:#120f0f; --panel:#1d1919; --gold:#e0b84a; --text:#f6efe3; --muted:#b9ada0; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--black); color: var(--text); font-family: system-ui, "Hiragino Sans", "Noto Sans JP", sans-serif; display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden; }
+  button { font: inherit; cursor: pointer; }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+
+  header { background: linear-gradient(var(--red), var(--red-dark)); border-bottom: 3px solid var(--gold); padding: 6px 10px; flex: none; }
+  header h1 { margin: 0; font-size: 1.05rem; color: var(--gold); letter-spacing: .12em; }
+  .counters { display: flex; justify-content: space-between; gap: 6px; font-size: .8rem; margin-top: 2px; }
+  .counters b { color: #fff; font-size: 1rem; }
+
+  #mapWrap { position: relative; flex: 1; min-height: 0; }
+  #map { position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: #2a2622; }
+
+  #debugBox { position: absolute; top: 8px; right: 8px; z-index: 5; display: flex; flex-direction: column; gap: 6px; align-items: flex-end; max-width: 60%; }
+  #debugBox button { background: rgba(20,16,16,.85); color: var(--text); border: 1px solid var(--gold); border-radius: 8px; padding: 6px 10px; font-size: .78rem; }
+  #debugBox button.on { background: var(--gold); color: #2a1a00; font-weight: bold; }
+  #dbgNote { background: rgba(20,16,16,.85); border-radius: 8px; padding: 4px 8px; font-size: .72rem; color: var(--muted); text-align: right; }
+
+  #target { background: var(--panel); border-top: 2px solid var(--gold); padding: 8px 10px; display: flex; align-items: center; gap: 10px; flex: none; }
+  #target .info { flex: 1; min-width: 0; }
+  #tName { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: bold; }
+  #tDist { color: var(--muted); font-size: .8rem; }
+  #routeInfo { color: var(--gold); font-size: .78rem; margin-top: 2px; }
+  .modes { display: flex; gap: 6px; margin-top: 4px; }
+  .modeBtn { background: #2b2626; color: var(--text); border: 1px solid #5a4a4a; border-radius: 8px; padding: 4px 8px; font-size: .78rem; }
+  .modeBtn.sel { background: var(--gold); color: #2a1a00; border-color: var(--gold); font-weight: bold; }
+  #getBtn { background: var(--gold); color: #2a1a00; border: none; border-radius: 10px; padding: 10px 14px; font-weight: bold; white-space: nowrap; }
+
+  nav { display: flex; flex: none; background: #0b0909; border-top: 1px solid #3a2a2a; }
+  nav button { flex: 1; background: none; color: var(--text); border: none; padding: 12px 4px; font-size: .95rem; }
+  nav button:active { background: var(--red-dark); }
+
+  .overlay { position: fixed; top: 0; right: 0; bottom: 0; left: 0; background: rgba(0,0,0,.72); display: flex; align-items: center; justify-content: center; z-index: 3000; padding: 14px; }
+  .card { width: min(480px, 100%); max-height: 88vh; overflow-y: auto; background: var(--panel); border: 2px solid var(--gold); border-radius: 12px; padding: 16px; box-shadow: 0 8px 30px rgba(0,0,0,.6); }
+  .card .tag { display: inline-block; background: var(--red); color: #fff; padding: 2px 10px; border-radius: 20px; font-size: .8rem; }
+  .card h2 { color: var(--gold); margin: 8px 0; font-size: 1.15rem; }
+  .card h3 { color: var(--gold); font-size: .95rem; margin: 12px 0 2px; }
+  .card p { margin: 4px 0; line-height: 1.7; }
+  .card .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .closeBtn { background: var(--red); color: #fff; border: none; border-radius: 8px; padding: 10px 16px; width: 100%; margin-top: 14px; font-weight: bold; }
+  .closeBtn.small { width: auto; margin-top: 0; padding: 6px 12px; }
+
+  .spot { border: 1px solid #4a3a3a; border-left: 5px solid #555; border-radius: 8px; padding: 8px 10px; margin-top: 10px; background: #151212; }
+  .spot.got { border-left-color: var(--gold); }
+  .spot.locked { opacity: .55; }
+  .spot .sname { font-weight: bold; }
+
+  /* 地図の上のアイコン */
+  .mk { cursor: pointer; }
+  .coin { border-radius: 50%; display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 4px rgba(0,0,0,.55); border: 2px solid; }
+  .coin::after { content: ""; width: 40%; height: 40%; border: 2px solid rgba(40,20,0,.85); }
+  .coin.copper { width: 28px; height: 28px; border-color: #5a2e0e; background: radial-gradient(circle at 35% 30%, #f6c49a, #b8662c 60%, #7a3d17); }
+  .coin.gold { width: 36px; height: 36px; border-color: #7a5608; background: radial-gradient(circle at 35% 30%, #fff6c2, #e0b84a 55%, #9a6f10); box-shadow: 0 0 10px rgba(255,215,0,.85), 0 2px 4px rgba(0,0,0,.55); }
+  .coin.gold::after { border-color: rgba(70,40,0,.9); }
+  .coin.got { filter: grayscale(1) opacity(.35); box-shadow: none; }
+  .avatar svg { display: block; filter: drop-shadow(0 3px 4px rgba(0,0,0,.6)); }
+
+  /* アバター編集 */
+  .avPreview { display: flex; justify-content: center; background: #0e0c0c; border: 1px solid #3a2a2a; border-radius: 10px; padding: 8px 0; }
+  .avPreview svg { width: 140px; height: 168px; }
+  .optGroup { margin-top: 8px; }
+  .optGroup .lbl { color: var(--muted); font-size: .8rem; }
+  .optBtns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+  .optBtns button { background: #2b2626; color: var(--text); border: 1px solid #5a4a4a; border-radius: 8px; padding: 6px 10px; font-size: .85rem; }
+  .optBtns button.sel { background: var(--gold); color: #2a1a00; border-color: var(--gold); font-weight: bold; }
+  .swatch { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 1px solid #000; vertical-align: middle; margin-right: 4px; }
+
+  /* チャリン演出 */
+  #fx { position: fixed; top: 0; right: 0; bottom: 0; left: 0; pointer-events: none; z-index: 2000; overflow: hidden; }
+  .pop { position: absolute; left: 50%; top: 42%; transform: translate(-50%, 0); color: var(--gold); font-weight: bold; font-size: 1.4rem; text-shadow: 0 2px 6px #000, 0 0 12px #7a1010; white-space: nowrap; animation: pop 1.3s ease-out forwards; }
+  @keyframes pop {
+    0% { opacity: 0; transform: translate(-50%, 30px) scale(.6); }
+    20% { opacity: 1; transform: translate(-50%, 0) scale(1.15); }
+    100% { opacity: 0; transform: translate(-50%, -90px) scale(1); }
+  }
 </style>
-<main>
-  <h1>AIハンズオン 12/3・12/17</h1>
-  <p class="ok">このページが表示されていれば、プレビューの準備はできています。</p>
-  <p>授業では、Claude Codeに指示して、このページを作り変えていきます。</p>
-</main>
+</head>
+<body>
+
+<header>
+  <h1>六文銭walking</h1>
+  <div class="counters">
+    <span>通常六文銭：<b id="cntCopper">0</b>枚</span>
+    <span>名所レア六文銭：<b id="cntGold">0</b> / 6枚</span>
+  </div>
+</header>
+
+<div id="mapWrap">
+  <div id="map"></div>
+  <div id="debugBox">
+    <button id="dbgToggle">テスト移動：OFF</button>
+    <button id="dbg3d">3D：OFF</button>
+    <button id="dbgReset">ばら撒きリセット</button>
+    <div id="dbgNote"></div>
+  </div>
+</div>
+
+<div id="target">
+  <div class="info">
+    <div id="tName">GPSを待っています…</div>
+    <div id="tDist"></div>
+    <div id="routeInfo"></div>
+    <div class="modes">
+      <button class="modeBtn" data-mode="foot">🚶 歩き</button>
+      <button class="modeBtn" data-mode="bike">🚲 自転車</button>
+      <button class="modeBtn" data-mode="car">🚗 車</button>
+    </div>
+  </div>
+  <button id="getBtn" disabled>獲得する</button>
+</div>
+
+<nav>
+  <button id="openHelp">あそびかた</button>
+  <button id="openDex">図鑑</button>
+  <button id="openAvatar">アバター</button>
+  <button id="recenter">現在地へ</button>
+</nav>
+
+<!-- 名所レア六文銭を獲得したときのモーダル -->
+<div id="modal" class="overlay" hidden>
+  <div class="card">
+    <span class="tag">名所レア六文銭（金）を獲得！</span>
+    <h2 id="mName"></h2>
+    <h3>歴史・観光解説</h3>
+    <p id="mDesc"></p>
+    <h3>おすすめ情報</h3>
+    <p id="mTip"></p>
+    <button class="closeBtn" id="mClose">閉じる</button>
+  </div>
+</div>
+
+<!-- あそびかた（初めて開いたときに自動で出ます） -->
+<div id="help" class="overlay" hidden>
+  <div class="card">
+    <div class="row">
+      <h2>あそびかた</h2>
+      <button class="closeBtn small" id="helpClose">閉じる</button>
+    </div>
+    <h3>1. 地図で六文銭を探す</h3>
+    <p>地図の上の銅色のコイン（通常六文銭）と、金色のコイン（名所レア六文銭）を探しましょう。</p>
+    <h3>2. 50m以内に近づく</h3>
+    <p>下の「獲得する」ボタンは、コインから50m以内に近づくと押せるようになります。</p>
+    <h3>3. 獲得する</h3>
+    <p>ボタンを押すと、六文銭を集められます。金色のコインは、その場所の解説も読めます。</p>
+    <h3>移動の方法</h3>
+    <p>「歩き・自転車・車」を選ぶと、そのやり方で行く道と到着予想時刻が表示されます。</p>
+    <h3>位置情報がないとき</h3>
+    <p>スマホの位置情報（GPS）をオンにして、許可してください。パソコンなどで使うときは、「テスト移動」をオンにして地図をタップすると遊べます。</p>
+    <button class="closeBtn" id="helpClose2">はじめる</button>
+  </div>
+</div>
+
+<!-- 図鑑 -->
+<div id="dex" class="overlay" hidden>
+  <div class="card">
+    <div class="row">
+      <h2>コレクション図鑑</h2>
+      <button class="closeBtn small" id="dexClose">閉じる</button>
+    </div>
+    <p id="dexCount"></p>
+    <div id="dexList"></div>
+    <button class="closeBtn" id="dexClose2">閉じる</button>
+  </div>
+</div>
+
+<!-- アバター編集 -->
+<div id="avatarDlg" class="overlay" hidden>
+  <div class="card">
+    <div class="row">
+      <h2>アバター</h2>
+      <button class="closeBtn small" id="avClose">やめる</button>
+    </div>
+    <div id="avPreview" class="avPreview"></div>
+    <div id="avOpts"></div>
+    <button class="closeBtn" id="avDone">この姿に決める</button>
+  </div>
+</div>
+
+<div id="fx"></div>
+
+<script>
+"use strict";
+if (typeof maplibregl === "undefined") {
+  document.getElementById("tName").textContent = "地図の部品を読み込めませんでした。インターネットの接続を確認して、ページを再読み込みしてください。";
+  throw new Error("MapLibre を読み込めませんでした");
+}
+
+/* ========== 設定 ========== */
+const GET_DIST = 50;               // 獲得できる距離（m）
+const COPPER_COUNT = 200;          // 通常六文銭の枚数
+const COPPER_RADIUS = 2000;        // ばら撒きの半径（m）
+const KEY_COPPER = "rokumon_copper_v2";
+const KEY_GOT = "rokumon_got_v1";
+const KEY_AVATAR = "rokumon_avatar_v1";
+const KEY_MODE = "rokumon_mode_v1";
+const AREAS = [                    // 順番に同じ数ずつ配置
+  { lat: 36.4005, lng: 138.2480 },   // エリアA：上田駅・上田城周辺
+  { lat: 36.3514, lng: 138.1528 },   // エリアB：別所温泉周辺
+  { lat: 36.3702, lng: 138.1945 },   // エリアC：塩田平・生島足島神社周辺
+  { lat: 36.2260, lng: 138.1080 },   // エリアD：美ヶ原高原（王ヶ頭付近）
+  { lat: 36.4385, lng: 138.3125 },   // エリアE：真田町（真田氏歴史館付近）
+];
+
+const SPOTS = [
+  { id: 1, name: "上田城跡公園（東虎口櫓門）", lat: 36.4042, lng: 138.2447,
+    description: "真田昌幸が築城した難攻不落の城。徳川軍を二度撃退した歴史を誇る上田観光の象徴です。",
+    tip: "春は千本桜、秋は紅葉が絶景です。" },
+  { id: 2, name: "柳町（北国街道）", lat: 36.4048, lng: 138.2512,
+    description: "江戸時代の面影を残す風情ある街並み。酒蔵や天然酵母のパン屋、信州そばの名店が並びます。",
+    tip: "食べ歩きや地酒の試飲がおすすめです。" },
+  { id: 3, name: "上田駅（お城口・真田幸村公騎馬像）", lat: 36.3965, lng: 138.2498,
+    description: "上田の玄関口。駅前では勇ましい真田幸村公の騎馬像が出迎えてくれます。",
+    tip: "まずはここで最初の1枚をゲットしよう！" },
+  { id: 4, name: "別所温泉（北向観音）", lat: 36.3514, lng: 138.1528,
+    description: "信州最古の温泉地。善光寺と向かい合うように建てられた北向観音は、現世利益のご利益があります。",
+    tip: "参拝後は外湯めぐりや足湯で疲れを癒やしましょう。" },
+  { id: 5, name: "生島足島神社", lat: 36.3702, lng: 138.1945,
+    description: "日本のまんなかに位置するとされる古社。真田昌幸・信之・幸村も必勝祈願に訪れました。",
+    tip: "池に浮かぶ神殿の美しい景観が見どころです。" },
+  { id: 6, name: "真田氏歴史館（真田の郷）", lat: 36.4385, lng: 138.3125,
+    description: "真田一族発祥の地にある資料館。武具や古文書など貴重な資料が展示されています。",
+    tip: "近くの真田氏本城跡からは上田盆地を一望できます。" },
+];
+
+/* アバターの選択肢 */
+const AV_OPTS = {
+  hair: [["ポニーテール", "pony"], ["おかっぱ", "bob"], ["短髪", "short"]],
+  hairColor: [["黒", "#1a1a1a"], ["茶", "#6b4226"], ["白銀", "#d9d9dc"], ["朱", "#b3261e"]],
+  skin: [["白", "#fbe3c8"], ["健康", "#e8b98a"], ["日焼け", "#c98d5c"]],
+  armor: [["赤備え", "#b3261e"], ["漆黒", "#2a2a2a"], ["黄金", "#c9962a"], ["紺", "#1f2f5a"]],
+};
+const AV_LABELS = { hair: "髪型", hairColor: "髪の色", skin: "肌の色", armor: "鎧の色" };
+const AV_DEFAULT = { hair: "pony", hairColor: "#1a1a1a", skin: "#fbe3c8", armor: "#b3261e" };
+
+/* 移動手段（speedは直線の目安に使う） */
+const MODES = {
+  foot: { label: "🚶 歩き", speed: 4.5, server: "routed-foot", profile: "foot" },
+  bike: { label: "🚲 自転車", speed: 15, server: "routed-bike", profile: "bike" },
+  car:  { label: "🚗 車", speed: 30, server: "routed-car", profile: "car" },
+};
+
+/* ========== 道具 ========== */
+const $ = id => document.getElementById(id);
+
+// 2点間の距離（Haversine公式、単位：m）
+function haversine(a, b) {
+  const R = 6371000;
+  const rad = d => d * Math.PI / 180;
+  const dLat = rad(b.lat - a.lat), dLng = rad(b.lng - a.lng);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+const fmtDist = d => d < 1000 ? `${Math.round(d)}m` : `${(d / 1000).toFixed(2)}km`;
+
+/* ========== 保存データ ========== */
+function makeCopper() {
+  const list = [];
+  for (let i = 0; i < COPPER_COUNT; i++) {
+    const c = AREAS[i % AREAS.length];
+    const r = COPPER_RADIUS * Math.sqrt(Math.random());   // 円の中で一様に散らす
+    const th = Math.random() * 2 * Math.PI;
+    const lat = c.lat + (r * Math.cos(th)) / 111320;
+    const lng = c.lng + (r * Math.sin(th)) / (111320 * Math.cos(c.lat * Math.PI / 180));
+    list.push({ lat: +lat.toFixed(6), lng: +lng.toFixed(6) });
+  }
+  return list;
+}
+function loadCopper() {
+  try {
+    const v = JSON.parse(localStorage.getItem(KEY_COPPER));
+    if (Array.isArray(v) && v.length === COPPER_COUNT) return v;
+  } catch (e) { /* 壊れていたら作り直す */ }
+  const v = makeCopper();
+  localStorage.setItem(KEY_COPPER, JSON.stringify(v));
+  S.copper = [];          // 配置が変わったので、古い獲得記録は消す
+  saveState();
+  return v;
+}
+function loadState() {
+  try {
+    const v = JSON.parse(localStorage.getItem(KEY_GOT));
+    if (v && Array.isArray(v.copper) && Array.isArray(v.gold)) return v;
+  } catch (e) { /* 初期化へ */ }
+  return { copper: [], gold: [] };
+}
+function saveState() { localStorage.setItem(KEY_GOT, JSON.stringify(S)); }
+function loadAvatar() {
+  try {
+    const v = JSON.parse(localStorage.getItem(KEY_AVATAR));
+    if (v && v.hair && v.hairColor && v.skin && v.armor) return v;
+  } catch (e) { /* 初期値へ */ }
+  return { ...AV_DEFAULT };
+}
+function loadMode() {
+  const v = localStorage.getItem(KEY_MODE);
+  return MODES[v] ? v : "foot";
+}
+
+let S = loadState();
+let COPPER = loadCopper();
+let avatar = loadAvatar();
+let mode = loadMode();
+
+/* ========== アバター（SVGで描く） ========== */
+function avatarSVG(a) {
+  let back = "", top = "";
+  if (a.hair === "pony") {
+    back = `<path d="M68 36 Q88 50 80 84 Q72 68 64 62 Z" fill="${a.hairColor}"/>`;
+    top = `<path d="M30 42 Q32 15 50 15 Q68 15 70 42 Q60 29 50 29 Q40 29 30 42 Z" fill="${a.hairColor}"/>`;
+  } else if (a.hair === "bob") {
+    back = `<path d="M26 44 Q24 20 50 19 Q76 20 74 44 L76 66 L24 66 Z" fill="${a.hairColor}"/>`;
+    top = `<path d="M27 46 Q26 18 50 17 Q74 18 73 46 Q66 32 50 32 Q34 32 27 46 Z" fill="${a.hairColor}"/>`;
+  } else {
+    top = `<path d="M32 40 Q34 18 50 18 Q66 18 68 40 Q60 30 50 30 Q40 30 32 40 Z" fill="${a.hairColor}"/>`;
+  }
+  return `<svg viewBox="0 0 100 120" width="70" height="84" xmlns="http://www.w3.org/2000/svg">
+    ${back}
+    <rect x="45" y="54" width="10" height="12" fill="${a.skin}"/>
+    <path d="M28 118 L28 86 Q28 66 50 64 Q72 66 72 86 L72 118 Z" fill="${a.armor}" stroke="#120f0f" stroke-width="1.5"/>
+    <rect x="30" y="98" width="40" height="3" fill="#e0b84a"/>
+    <circle cx="50" cy="88" r="6.5" fill="#e0b84a"/>
+    <rect x="47.5" y="85.5" width="5" height="5" fill="#120f0f"/>
+    <circle cx="50" cy="42" r="16" fill="${a.skin}"/>
+    ${top}
+    <rect x="33" y="34" width="34" height="4" fill="#b3261e"/>
+    <circle cx="44" cy="44" r="2" fill="#222"/>
+    <circle cx="56" cy="44" r="2" fill="#222"/>
+    <path d="M45 51 Q50 54 55 51" stroke="#7a3b2a" stroke-width="1.5" fill="none"/>
+  </svg>`;
+}
+
+/* ========== 地図（MapLibre GL：3D表示） ========== */
+const map = new maplibregl.Map({
+  container: "map",
+  style: "https://tiles.openfreemap.org/styles/liberty",
+  center: [138.2000, 36.3800],
+  zoom: 12.5,
+  pitch: 0,
+  bearing: 0,
+  maxPitch: 85,
+});
+map.addControl(new maplibregl.NavigationControl({ showCompass: true, visualizePitch: true }), "top-left");
+
+// 3D（建物の立体表示と傾き）は、ボタンを押したときだけ使う。
+// 初めは平らな地図にして、指での操作を軽く保つ。
+let is3D = false;
+map.on("load", () => {
+  const style = map.getStyle();
+  const src = Object.keys(style.sources).find(k => style.sources[k].type === "vector");
+  if (src && !map.getLayer("rokumon-3d-buildings")) {
+    map.addLayer({
+      id: "rokumon-3d-buildings", source: src, "source-layer": "building", type: "fill-extrusion", minzoom: 14,
+      layout: { visibility: is3D ? "visible" : "none" },
+      paint: {
+        "fill-extrusion-color": "#c9b8a0",
+        "fill-extrusion-height": ["coalesce", ["get", "render_height"], ["get", "height"], 8],
+        "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], 0],
+        "fill-extrusion-opacity": 0.85,
+      },
+    });
+  }
+});
+map.on("error", () => { /* 一部の地図データが読めなくても、ゲームは続ける */ });
+// 画面の大きさが変わったら、地図も合わせる（固まって見えるのを防ぐ）
+window.addEventListener("resize", () => map.resize());
+window.addEventListener("orientationchange", () => setTimeout(() => map.resize(), 300));
+
+function apply3D() {
+  const b = $("dbg3d");
+  b.textContent = `3D：${is3D ? "ON" : "OFF"}`;
+  b.classList.toggle("on", is3D);
+  if (map.getLayer("rokumon-3d-buildings")) {
+    map.setLayoutProperty("rokumon-3d-buildings", "visibility", is3D ? "visible" : "none");
+  }
+  map.easeTo({ pitch: is3D ? 60 : 0, bearing: is3D ? -10 : 0, duration: 600 });
+}
+$("dbg3d").onclick = () => { is3D = !is3D; apply3D(); };
+
+/* ========== 地図の上のアイコン ========== */
+function markerEl(kind, got) {
+  const el = document.createElement("div");
+  el.className = "mk";
+  el.innerHTML = `<div class="coin ${kind}${got ? " got" : ""}"></div>`;
+  return el;
+}
+
+let copperItems = [];
+const goldItems = SPOTS.map(s => ({ kind: "gold", id: s.id, name: s.name, lat: s.lat, lng: s.lng, spot: s, marker: null, el: null }));
+
+function isGot(item) {
+  return item.kind === "gold" ? S.gold.includes(item.id) : S.copper.includes(item.idx);
+}
+function setCoinGot(item) {
+  item.el.innerHTML = `<div class="coin ${item.kind} got"></div>`;
+}
+
+function buildCopper() {
+  copperItems.forEach(it => it.marker && it.marker.remove());
+  copperItems = COPPER.map((p, i) => {
+    const item = { kind: "copper", idx: i, name: "通常六文銭（銅）", lat: p.lat, lng: p.lng, marker: null, el: null };
+    item.el = markerEl("copper", isGot(item));
+    item.el.addEventListener("click", e => { e.stopPropagation(); selectTarget(item); });
+    item.marker = new maplibregl.Marker({ element: item.el, anchor: "center" }).setLngLat([p.lng, p.lat]).addTo(map);
+    return item;
+  });
+}
+
+function buildGold() {
+  goldItems.forEach(it => {
+    it.el = markerEl("gold", isGot(it));
+    it.el.addEventListener("click", e => { e.stopPropagation(); selectTarget(it); });
+    it.marker = new maplibregl.Marker({ element: it.el, anchor: "center" }).setLngLat([it.lng, it.lat]).addTo(map);
+  });
+}
+
+/* ========== 現在地（アバター）・テスト移動 ========== */
+let gpsError = "";        // 現在地が取れないときの説明
+let me = null;            // 今いる場所 {lat, lng}
+let gpsPos = null;        // 実際のGPSの場所
+let meMarker = null;
+let meEl = null;
+let centered = false;
+let debugOn = false;
+let target = null;        // 選んだ六文銭
+
+function drawAvatar() {
+  if (meEl) meEl.innerHTML = `<div class="avatar">${avatarSVG(avatar)}</div>`;
+}
+
+function setMe(p) {
+  me = p;
+  if (!meMarker) {
+    meEl = document.createElement("div");
+    meEl.className = "mk";
+    drawAvatar();
+    meMarker = new maplibregl.Marker({ element: meEl, anchor: "bottom" }).setLngLat([p.lng, p.lat]).addTo(map);
+  } else {
+    meMarker.setLngLat([p.lng, p.lat]);
+  }
+  updateTarget();
+}
+
+function startGPS() {
+  if (!navigator.geolocation) {
+    gpsError = "この端末では位置情報が使えません。テスト移動をお使いください。";
+    updateTarget();
+    return;
+  }
+  navigator.geolocation.watchPosition(pos => {
+    gpsPos = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+    gpsError = "";
+    if (!debugOn) {
+      setMe(gpsPos);
+      if (!centered) { map.easeTo({ center: [gpsPos.lng, gpsPos.lat], zoom: 17, pitch: is3D ? 60 : 0, duration: 800 }); centered = true; }
+    }
+    $("dbgNote").textContent = "";
+    updateTarget();
+  }, err => {
+    if (err.code === 1) {
+      gpsError = "位置情報が許可されていません。ブラウザーのアドレスバーの鍵マーク（またはサイト設定）で「位置情報」を許可し、ページを再読み込みしてください。";
+    } else if (err.code === 2) {
+      gpsError = "現在地を取得できません。スマホの位置情報（GPS）がオンか確認してください。";
+    } else {
+      gpsError = "現在地の取得に時間がかかっています。屋外で少し待つか、テスト移動をお使いください。";
+    }
+    $("dbgNote").textContent = "テスト移動をONにすると遊べます";
+    updateTarget();
+  }, { enableHighAccuracy: true, maximumAge: 3000, timeout: 20000 });
+}
+
+$("dbgToggle").onclick = () => {
+  debugOn = !debugOn;
+  const b = $("dbgToggle");
+  b.textContent = `テスト移動：${debugOn ? "ON" : "OFF"}`;
+  b.classList.toggle("on", debugOn);
+  $("dbgNote").textContent = debugOn ? "地図をタップすると、その場所へ移動します" : "";
+  if (debugOn) {
+    if (!me) { const c = map.getCenter(); setMe({ lat: c.lat, lng: c.lng }); }
+  } else if (gpsPos) {
+    setMe(gpsPos);
+  }
+};
+
+map.on("click", e => {
+  if (debugOn) setMe({ lat: e.lngLat.lat, lng: e.lngLat.lng });
+});
+
+$("recenter").onclick = () => {
+  if (me) map.easeTo({ center: [me.lng, me.lat], zoom: Math.max(map.getZoom(), 17), duration: 600 });
+  else $("dbgNote").textContent = "現在地がまだわかりません";
+};
+
+/* ========== 獲得の画面（ターゲット表示） ========== */
+function selectTarget(item) {
+  target = item;
+  updateTarget();
+}
+
+function currentTarget() {
+  if (target && !isGot(target)) return target;
+  if (!me) return null;
+  let best = null, bestD = Infinity;
+  for (const it of [...goldItems, ...copperItems]) {
+    if (isGot(it)) continue;
+    const d = haversine(me, it);
+    if (d < bestD) { bestD = d; best = it; }
+  }
+  return best;
+}
+
+function updateTarget() {
+  const t = currentTarget();
+  const btn = $("getBtn");
+  if (!t) {
+    $("tName").textContent = me ? "獲得できる六文銭はもうありません" : (gpsError || "GPSを待っています…");
+    $("tDist").textContent = "";
+    btn.disabled = true;
+    btn.onclick = null;
+    clearRoute();
+    return;
+  }
+  const d = me ? haversine(me, t) : null;
+  $("tName").textContent = (t.kind === "gold" ? "★ " : "") + t.name;
+  if (d === null) {
+    $("tDist").textContent = gpsError ? "テスト移動をONにすると遊べます" : "GPSを待っています…";
+  } else {
+    $("tDist").textContent = `現在地から ${fmtDist(d)}` + (d <= GET_DIST ? "（獲得できます！）" : "");
+  }
+  btn.disabled = !(d !== null && d <= GET_DIST);
+  btn.onclick = () => collect(t);
+  updateRoute(t);
+}
+
+function updateCounters() {
+  $("cntCopper").textContent = S.copper.length;
+  $("cntGold").textContent = S.gold.length;
+}
+
+/* ========== 獲得 ========== */
+function collect(t) {
+  if (!me || haversine(me, t) > GET_DIST || isGot(t)) return;
+  if (t.kind === "gold") S.gold.push(t.id);
+  else S.copper.push(t.idx);
+  saveState();
+  setCoinGot(t);
+  playChing();
+  popText(t.kind === "gold" ? `+1 ${t.name}` : "+1 六文銭");
+  target = null;
+  updateCounters();
+  updateTarget();
+  if (t.kind === "gold") showSpot(t.spot);
+}
+
+/* ========== 効果音（Web Audio APIで生成） ========== */
+let actx = null;
+function playChing() {
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state === "suspended") actx.resume();
+    const t0 = actx.currentTime;
+    [[2637, 0], [3136, 0.08], [3951, 0.16]].forEach(([freq, delay]) => {
+      const osc = actx.createOscillator();
+      const gain = actx.createGain();
+      osc.type = "sine";
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.0001, t0 + delay);
+      gain.gain.exponentialRampToValueAtTime(0.35, t0 + delay + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + delay + 0.7);
+      osc.connect(gain).connect(actx.destination);
+      osc.start(t0 + delay);
+      osc.stop(t0 + delay + 0.75);
+    });
+  } catch (e) { /* 音が出せない環境では無視 */ }
+}
+
+/* ========== 演出 ========== */
+function popText(text) {
+  const el = document.createElement("div");
+  el.className = "pop";
+  el.textContent = text;
+  $("fx").appendChild(el);
+  setTimeout(() => el.remove(), 1400);
+}
+
+/* ========== 移動手段・ルート・到着予想 ========== */
+const EMPTY_LINE = { type: "FeatureCollection", features: [] };
+let routeKey = "";        // 直前に調べたルートの条件（六文銭＋移動手段）
+let routeOrigin = null;   // そのルートを調べたときの現在地
+let routeInfo = null;     // {coords, distance(m), duration(秒), approx}
+let routeReq = 0;         // 古い応答を捨てるための番号
+
+// 道のりを調べる。失敗したら直線で目安を出す
+async function fetchRoute(from, to, m) {
+  const cfg = MODES[m];
+  const url = `https://routing.openstreetmap.de/${cfg.server}/route/v1/${cfg.profile}/${from.lng},${from.lat};${to.lng},${to.lat}?overview=full&geometries=geojson`;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 8000);
+  try {
+    const res = await fetch(url, { signal: ctrl.signal });
+    const data = await res.json();
+    if (data.code !== "Ok" || !data.routes || !data.routes[0]) throw new Error("ルートなし");
+    const r = data.routes[0];
+    return { coords: r.geometry.coordinates, distance: r.distance, duration: r.duration, approx: false };
+  } catch (e) {
+    const d = haversine(from, to) * 1.3;   // 道は直線より少し長いと見込む
+    return { coords: [[from.lng, from.lat], [to.lng, to.lat]], distance: d, duration: d / (cfg.speed * 1000 / 3600), approx: true };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function drawRoute(coords) {
+  const data = { type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: coords } }] };
+  const apply = () => {
+    const src = map.getSource("route");
+    if (src) { src.setData(data); return; }
+    map.addSource("route", { type: "geojson", data });
+    map.addLayer({ id: "route-line", type: "line", source: "route",
+      layout: { "line-join": "round", "line-cap": "round" },
+      paint: { "line-color": "#e0b84a", "line-width": 6, "line-opacity": 0.9 } });
+  };
+  if (map.isStyleLoaded()) apply(); else map.once("load", apply);
+}
+
+function clearRoute() {
+  if (!routeInfo && !routeKey) return;
+  routeKey = ""; routeOrigin = null; routeInfo = null;
+  routeReq++;                       // 取得中の応答も捨てる
+  const src = map.getSource("route");
+  if (src) src.setData(EMPTY_LINE);
+  renderRouteInfo();
+}
+
+function updateRoute(t) {
+  if (!me || isGot(t)) { clearRoute(); return; }
+  const key = (t.kind === "gold" ? "g" + t.id : "c" + t.idx) + "|" + mode;
+  const moved = routeOrigin ? haversine(routeOrigin, me) : Infinity;
+  if (key === routeKey && moved < 30) return;   // 同じ条件なら取り直さない
+  routeKey = key;
+  routeOrigin = { ...me };
+  const my = ++routeReq;
+  fetchRoute({ ...me }, { lat: t.lat, lng: t.lng }, mode).then(r => {
+    if (my !== routeReq) return;    // 古い応答は捨てる
+    routeInfo = r;
+    drawRoute(r.coords);
+    renderRouteInfo();
+  });
+}
+
+// 到着予想時刻（今の時刻＋所要時間）を表示
+function renderRouteInfo() {
+  const el = $("routeInfo");
+  if (!routeInfo) { el.textContent = ""; return; }
+  const min = Math.max(1, Math.round(routeInfo.duration / 60));
+  const eta = new Date(Date.now() + routeInfo.duration * 1000);
+  const hm = `${eta.getHours()}:${String(eta.getMinutes()).padStart(2, "0")}`;
+  el.textContent = `${MODES[mode].label}で ${fmtDist(routeInfo.distance)}・約${min}分・到着予想 ${hm}頃` + (routeInfo.approx ? "（直線の目安）" : "");
+}
+setInterval(renderRouteInfo, 30000);   // 到着予想時刻を30秒ごとに更新
+
+function renderModeBtns() {
+  document.querySelectorAll(".modeBtn").forEach(b => b.classList.toggle("sel", b.dataset.mode === mode));
+}
+document.querySelectorAll(".modeBtn").forEach(b => {
+  b.onclick = () => {
+    mode = b.dataset.mode;
+    localStorage.setItem(KEY_MODE, mode);
+    routeKey = "";                  // 移動手段が変わったので取り直す
+    renderModeBtns();
+    updateTarget();
+  };
+});
+
+/* ========== 名所モーダル・図鑑 ========== */
+function showSpot(spot) {
+  $("mName").textContent = spot.name;
+  $("mDesc").textContent = spot.description;
+  $("mTip").textContent = spot.tip;
+  $("modal").hidden = false;
+}
+$("mClose").onclick = () => { $("modal").hidden = true; };
+
+function openDex() {
+  $("dexCount").textContent = `名所レア六文銭：${S.gold.length} / ${SPOTS.length}枚 獲得　／　通常六文銭：${S.copper.length}枚`;
+  const list = $("dexList");
+  list.innerHTML = "";
+  SPOTS.forEach(s => {
+    const got = S.gold.includes(s.id);
+    const box = document.createElement("div");
+    box.className = "spot" + (got ? " got" : " locked");
+    const name = document.createElement("div");
+    name.className = "sname";
+    const desc = document.createElement("p");
+    if (got) {
+      name.textContent = `★ ${s.name}`;
+      desc.textContent = s.description;
+      const tip = document.createElement("p");
+      tip.textContent = `おすすめ：${s.tip}`;
+      box.append(name, desc, tip);
+    } else {
+      name.textContent = "？？？（未獲得）";
+      desc.textContent = "現地に近づいて、金の六文銭を見つけよう。";
+      box.append(name, desc);
+    }
+    list.appendChild(box);
+  });
+  $("dex").hidden = false;
+}
+$("openDex").onclick = openDex;
+
+/* ========== あそびかた ========== */
+const KEY_HELP_SEEN = "rokumon_help_seen_v1";
+function openHelp() { $("help").hidden = false; }
+function closeHelp() { $("help").hidden = true; localStorage.setItem(KEY_HELP_SEEN, "1"); }
+$("openHelp").onclick = openHelp;
+$("helpClose").onclick = closeHelp;
+$("helpClose2").onclick = closeHelp;
+
+/* Escapeキーで、開いている画面を閉じる */
+document.addEventListener("keydown", e => {
+  if (e.key !== "Escape") return;
+  if (!$("help").hidden) closeHelp();
+  $("modal").hidden = true;
+  $("dex").hidden = true;
+  $("avatarDlg").hidden = true;
+});
+$("dexClose").onclick = () => { $("dex").hidden = true; };
+$("dexClose2").onclick = () => { $("dex").hidden = true; };
+
+/* ========== アバター編集 ========== */
+let draft = null;
+function openAvatar() {
+  draft = { ...avatar };
+  renderAvatarDlg();
+  $("avatarDlg").hidden = false;
+}
+function renderAvatarDlg() {
+  $("avPreview").innerHTML = avatarSVG(draft);
+  const opts = $("avOpts");
+  opts.innerHTML = "";
+  for (const key of Object.keys(AV_LABELS)) {
+    const g = document.createElement("div");
+    g.className = "optGroup";
+    const lbl = document.createElement("div");
+    lbl.className = "lbl";
+    lbl.textContent = AV_LABELS[key];
+    const btns = document.createElement("div");
+    btns.className = "optBtns";
+    AV_OPTS[key].forEach(([label, value]) => {
+      const b = document.createElement("button");
+      b.className = draft[key] === value ? "sel" : "";
+      if (key !== "hair") {
+        const sw = document.createElement("span");
+        sw.className = "swatch";
+        sw.style.background = value;
+        b.appendChild(sw);
+      }
+      b.append(label);
+      b.onclick = () => { draft[key] = value; renderAvatarDlg(); };
+      btns.appendChild(b);
+    });
+    g.append(lbl, btns);
+    opts.appendChild(g);
+  }
+}
+$("openAvatar").onclick = openAvatar;
+$("avClose").onclick = () => { $("avatarDlg").hidden = true; };
+$("avDone").onclick = () => {
+  avatar = { ...draft };
+  localStorage.setItem(KEY_AVATAR, JSON.stringify(avatar));
+  drawAvatar();
+  $("avatarDlg").hidden = true;
+};
+
+/* ========== ばら撒きリセット ========== */
+$("dbgReset").onclick = () => {
+  if (!confirm("通常六文銭のばら撒き位置を作り直します。獲得した通常六文銭の記録も消えます。よろしいですか？")) return;
+  COPPER = makeCopper();
+  localStorage.setItem(KEY_COPPER, JSON.stringify(COPPER));
+  S.copper = [];
+  saveState();
+  if (target && target.kind === "copper") target = null;
+  buildCopper();
+  updateCounters();
+  updateTarget();
+};
+
+/* ========== 起動 ========== */
+// 「ばら撒きリセット」は記録を消すので、開発者用（URLに ?debug を付けたとき）だけ出す
+if (!new URLSearchParams(location.search).has("debug")) $("dbgReset").hidden = true;
+
+buildCopper();
+buildGold();
+updateCounters();
+renderModeBtns();
+updateTarget();
+apply3D();
+startGPS();
+if (!localStorage.getItem(KEY_HELP_SEEN)) openHelp();   // 初めての人には、遊び方を自動で見せる
+</script>
+</body>
 </html>
